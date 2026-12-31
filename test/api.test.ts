@@ -136,6 +136,67 @@ describe("Lamp Library API", () => {
     assert.equal(res.status, 404);
   });
 
+  it("GET /books paginates with limit and offset and reports X-Total-Count", async () => {
+    const before = ((await (await request("/books")).json()) as unknown[]).length;
+    await createBook("Pagination One", "Pager");
+    await createBook("Pagination Two", "Pager");
+    await createBook("Pagination Three", "Pager");
+    const total = before + 3;
+
+    const all = await request("/books?q=Pagination");
+    assert.equal(all.status, 200);
+    assert.equal(((await all.json()) as unknown[]).length, 3);
+
+    const first = await request("/books?q=Pagination&limit=2&offset=0");
+    assert.equal(first.status, 200);
+    assert.equal(first.headers.get("x-total-count"), "3");
+    assert.deepEqual(
+      ((await first.json()) as Array<{ title: string }>).map((b) => b.title),
+      ["Pagination One", "Pagination Two"],
+    );
+
+    const second = await request("/books?q=Pagination&limit=2&offset=2");
+    assert.equal(second.status, 200);
+    assert.equal(second.headers.get("x-total-count"), "3");
+    assert.deepEqual(
+      ((await second.json()) as Array<{ title: string }>).map((b) => b.title),
+      ["Pagination Three"],
+    );
+
+    // limit alone and offset alone also work.
+    const limitOnly = await request("/books?q=Pagination&limit=1");
+    assert.deepEqual(
+      ((await limitOnly.json()) as Array<{ title: string }>).map((b) => b.title),
+      ["Pagination One"],
+    );
+    const offsetOnly = await request("/books?q=Pagination&offset=1");
+    assert.equal(offsetOnly.headers.get("x-total-count"), "3");
+    assert.deepEqual(
+      ((await offsetOnly.json()) as Array<{ title: string }>).map((b) => b.title),
+      ["Pagination Two", "Pagination Three"],
+    );
+
+    // Without pagination params the shape is unchanged: no header, all books.
+    const unpaginated = await request("/books?q=Pagination");
+    assert.equal(unpaginated.headers.get("x-total-count"), null);
+    assert.equal(((await unpaginated.json()) as unknown[]).length, 3);
+    assert.equal(((await (await request("/books")).json()) as unknown[]).length, total);
+  });
+
+  it("GET /books rejects invalid limit/offset with 400 JSON", async () => {
+    for (const qs of ["limit=0", "limit=-1", "limit=abc", "limit=1.5", "limit=", "offset=-1", "offset=abc", "offset=1.5", "offset="]) {
+      const res = await request(`/books?${qs}`);
+      assert.equal(res.status, 400, `expected 400 for ?${qs}`);
+      assert.match(res.headers.get("content-type") ?? "", /application\/json/);
+      assert.equal(typeof (await res.json() as { error?: unknown }).error, "string");
+    }
+    // Offset past the end is valid and returns an empty page with the total.
+    const res = await request("/books?limit=5&offset=999999");
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), []);
+    assert.ok(Number(res.headers.get("x-total-count")) >= 0);
+  });
+
   it("POST /books returns 400 on invalid input", async () => {
     const badBodies: unknown[] = [
       { title: "", author: "Someone" },
