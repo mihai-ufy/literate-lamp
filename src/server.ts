@@ -13,15 +13,19 @@ function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
 
-async function readJsonBody(req: IncomingMessage): Promise<unknown> {
+type JsonBodyResult =
+  | { ok: true; value: unknown }
+  | { ok: false; reason: "malformed" | "empty" };
+
+async function readJsonBody(req: IncomingMessage): Promise<JsonBodyResult> {
   const chunks: Buffer[] = [];
   for await (const chunk of req) chunks.push(chunk as Buffer);
   const text = Buffer.concat(chunks).toString("utf8").trim();
-  if (text === "") return undefined;
+  if (text === "") return { ok: false, reason: "empty" };
   try {
-    return JSON.parse(text);
+    return { ok: true, value: JSON.parse(text) };
   } catch {
-    return undefined;
+    return { ok: false, reason: "malformed" };
   }
 }
 
@@ -44,8 +48,18 @@ export function createHandler(store: BookStore = new BookStore()): Handler {
 
       if (segments[0] === "books" && segments.length === 1) {
         if (method === "POST") {
-          const body = await readJsonBody(req);
-          if (typeof body !== "object" || body === null) {
+          const parsed = await readJsonBody(req);
+          if (!parsed.ok) {
+            sendJson(res, 400, {
+              error:
+                parsed.reason === "malformed"
+                  ? "malformed JSON"
+                  : "request body must be a JSON object",
+            });
+            return;
+          }
+          const body = parsed.value;
+          if (typeof body !== "object" || body === null || Array.isArray(body)) {
             sendJson(res, 400, { error: "title and author are required" });
             return;
           }
@@ -76,8 +90,23 @@ export function createHandler(store: BookStore = new BookStore()): Handler {
           return;
         }
         if (method === "PATCH") {
-          const body = await readJsonBody(req);
-          if (typeof body !== "object" || body === null || typeof (body as { borrowed?: unknown }).borrowed !== "boolean") {
+          const parsed = await readJsonBody(req);
+          if (!parsed.ok) {
+            sendJson(res, 400, {
+              error:
+                parsed.reason === "malformed"
+                  ? "malformed JSON"
+                  : "request body must be a JSON object",
+            });
+            return;
+          }
+          const body = parsed.value;
+          if (
+            typeof body !== "object" ||
+            body === null ||
+            Array.isArray(body) ||
+            typeof (body as { borrowed?: unknown }).borrowed !== "boolean"
+          ) {
             sendJson(res, 400, { error: "borrowed must be a boolean" });
             return;
           }
@@ -91,6 +120,7 @@ export function createHandler(store: BookStore = new BookStore()): Handler {
         }
       }
 
+      // Unknown routes, and unsupported methods on known paths: JSON 404.
       sendJson(res, 404, { error: "not found" });
     } catch {
       if (!res.headersSent) sendJson(res, 400, { error: "invalid request" });

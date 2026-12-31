@@ -163,4 +163,62 @@ describe("Lamp Library API", () => {
     });
     assert.equal(malformed.status, 400);
   });
+
+  it("POST /books returns 400 JSON error for malformed JSON and creates nothing", async () => {
+    const before = ((await (await request("/books")).json()) as unknown[]).length;
+    for (const body of ["{not json", '{"title":', "not json at all", "{'title': 'Dune'}", "[1,"]) {
+      const res = await request("/books", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body,
+      });
+      assert.equal(res.status, 400, `expected 400 for ${body}`);
+      assert.match(res.headers.get("content-type") ?? "", /application\/json/);
+      assert.equal(typeof (await res.json() as { error?: unknown }).error, "string");
+    }
+    const after = ((await (await request("/books")).json()) as unknown[]).length;
+    assert.equal(after, before);
+  });
+
+  it("POST /books returns 400 for an empty body", async () => {
+    const res = await request("/books", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "",
+    });
+    assert.equal(res.status, 400);
+    assert.equal(typeof (await res.json() as { error?: unknown }).error, "string");
+  });
+
+  it("PATCH /books/:id returns 400 JSON error for malformed JSON and leaves the book unchanged", async () => {
+    const created = await createBook("The Dispossessed", "Ursula K. Le Guin");
+    for (const body of ["{borrowed: true", '{"borrowed":']) {
+      const res = await request(`/books/${created.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body,
+      });
+      assert.equal(res.status, 400, `expected 400 for ${body}`);
+      assert.match(res.headers.get("content-type") ?? "", /application\/json/);
+      assert.equal(typeof (await res.json() as { error?: unknown }).error, "string");
+    }
+    assert.equal((await (await request(`/books/${created.id}`)).json() as { borrowed: boolean }).borrowed, false);
+  });
+
+  it("unknown routes return 404 JSON errors", async () => {
+    for (const [method, path, init] of [
+      ["GET", "/nope", undefined],
+      ["GET", "/books/abc/extra", undefined],
+      ["GET", "/", undefined],
+      ["POST", "/nope", { headers: { "content-type": "application/json" }, body: "{}" }],
+      ["DELETE", "/books", undefined],
+      ["PUT", "/health", undefined],
+      ["DELETE", "/books/some-id", undefined],
+    ] as const) {
+      const res = await request(path, { method, ...(init ?? {}) });
+      assert.equal(res.status, 404, `expected 404 for ${method} ${path}`);
+      assert.match(res.headers.get("content-type") ?? "", /application\/json/);
+      assert.equal(typeof (await res.json() as { error?: unknown }).error, "string");
+    }
+  });
 });
