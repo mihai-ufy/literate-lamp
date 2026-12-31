@@ -1,0 +1,166 @@
+import { describe, it, before, after } from "node:test";
+import assert from "node:assert/strict";
+import type { Server } from "node:http";
+import { createServerInstance } from "../src/server.ts";
+
+let server: Server;
+let base: string;
+
+async function request(path: string, init?: RequestInit): Promise<Response> {
+  return fetch(`${base}${path}`, init);
+}
+
+async function createBook(title: string, author: string) {
+  const res = await request("/books", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ title, author }),
+  });
+  assert.equal(res.status, 201);
+  return res.json() as Promise<{ id: string; title: string; author: string; borrowed: boolean }>;
+}
+
+describe("Lamp Library API", () => {
+  before(async () => {
+    server = createServerInstance();
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    base = `http://127.0.0.1:${address.port}`;
+  });
+
+  after(async () => {
+    await new Promise<void>((resolve, reject) =>
+      server.close((err) => (err ? reject(err) : resolve())),
+    );
+  });
+
+  it("GET /health returns 200 JSON", async () => {
+    const res = await request("/health");
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get("content-type") ?? "", /application\/json/);
+    const body = await res.json();
+    assert.equal(typeof body, "object");
+  });
+
+  it("POST /books creates a book with borrowed:false (201)", async () => {
+    const book = await createBook("The Left Hand of Darkness", "Ursula K. Le Guin");
+    assert.equal(book.title, "The Left Hand of Darkness");
+    assert.equal(book.author, "Ursula K. Le Guin");
+    assert.equal(book.borrowed, false);
+    assert.equal(typeof book.id, "string");
+    assert.ok(book.id.length > 0);
+  });
+
+  it("GET /books lists all books", async () => {
+    const res = await request("/books");
+    assert.equal(res.status, 200);
+    const books = (await res.json()) as Array<{ title: string }>;
+    assert.ok(Array.isArray(books));
+    assert.ok(books.some((b) => b.title === "The Left Hand of Darkness"));
+  });
+
+  it("GET /books?q= filters case-insensitively over title and author", async () => {
+    await createBook("Dune", "Frank Herbert");
+    await createBook("Foundation", "Isaac Asimov");
+
+    const byTitle = await (await request("/books?q=DUNE")).json();
+    assert.deepEqual(
+      (byTitle as Array<{ title: string }>).map((b) => b.title),
+      ["Dune"],
+    );
+
+    const byAuthor = await (await request("/books?q=asimov")).json();
+    assert.deepEqual(
+      (byAuthor as Array<{ title: string }>).map((b) => b.title),
+      ["Foundation"],
+    );
+
+    const noMatch = await (await request("/books?q=zzzz")).json();
+    assert.deepEqual(noMatch, []);
+  });
+
+  it("GET /books/:id returns the book", async () => {
+    const created = await createBook("Kindred", "Octavia E. Butler");
+    const res = await request(`/books/${created.id}`);
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), created);
+  });
+
+  it("GET /books/:id returns 404 for an unknown id", async () => {
+    const res = await request("/books/no-such-id");
+    assert.equal(res.status, 404);
+  });
+
+  it("PATCH /books/:id borrows and returns a book", async () => {
+    const created = await createBook("Neuromancer", "William Gibson");
+
+    const borrowedRes = await request(`/books/${created.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ borrowed: true }),
+    });
+    assert.equal(borrowedRes.status, 200);
+    assert.equal((await borrowedRes.json()).borrowed, true);
+
+    const returnedRes = await request(`/books/${created.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ borrowed: false }),
+    });
+    assert.equal(returnedRes.status, 200);
+    assert.equal((await returnedRes.json()).borrowed, false);
+
+    const fetched = await (await request(`/books/${created.id}`)).json();
+    assert.equal((fetched as { borrowed: boolean }).borrowed, false);
+  });
+
+  it("PATCH /books/:id returns 400 when borrowed is not a boolean", async () => {
+    const created = await createBook("Ancillary Justice", "Ann Leckie");
+    for (const bad of [{ borrowed: "yes" }, { borrowed: 1 }, {}, { borrowed: null }]) {
+      const res = await request(`/books/${created.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(bad),
+      });
+      assert.equal(res.status, 400, `expected 400 for ${JSON.stringify(bad)}`);
+    }
+  });
+
+  it("PATCH /books/:id returns 404 for an unknown id", async () => {
+    const res = await request("/books/no-such-id", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ borrowed: true }),
+    });
+    assert.equal(res.status, 404);
+  });
+
+  it("POST /books returns 400 on invalid input", async () => {
+    const badBodies: unknown[] = [
+      { title: "", author: "Someone" },
+      { title: "   ", author: "Someone" },
+      { title: "Title", author: "" },
+      { title: "Title" },
+      { author: "Someone" },
+      { title: 42, author: "Someone" },
+      { title: "Title", author: null },
+      {},
+    ];
+    for (const body of badBodies) {
+      const res = await request("/books", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      assert.equal(res.status, 400, `expected 400 for ${JSON.stringify(body)}`);
+    }
+
+    const malformed = await request("/books", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{not json",
+    });
+    assert.equal(malformed.status, 400);
+  });
+});

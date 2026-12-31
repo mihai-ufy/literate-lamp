@@ -1,8 +1,13 @@
+import { createServerInstance } from "./server.ts";
+
 export function greet(name: string): string {
   return `Hello, ${name}!`;
 }
 
-declare const process: { argv: string[] };
+declare const process: {
+  argv: string[];
+  env: Record<string, string | undefined>;
+};
 
 declare global {
   interface ImportMeta {
@@ -17,5 +22,8 @@ const isMain =
   import.meta.url === new URL(`file://${process.argv[1]}`).href;
 
 if (isMain) {
-  console.log(greet("world"));
+  const port = Number(process.env.PORT) || 3000;
+  createServerInstance().listen(port, () => {
+    console.log(`Lamp Library listening on http://localhost:${port}`);
+  });
 }
