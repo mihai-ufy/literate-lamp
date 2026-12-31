@@ -43,6 +43,29 @@ describe("Lamp Library API", () => {
     assert.equal(typeof body, "object");
   });
 
+  it("GET /health returns status, stored count and numeric uptime", async () => {
+    const before = ((await (await request("/books")).json()) as unknown[]).length;
+    const res = await request("/health");
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get("content-type") ?? "", /application\/json/);
+    const body = (await res.json()) as { status: string; count: number; uptime: number };
+    assert.equal(body.status, "ok");
+    assert.equal(body.count, before);
+    assert.equal(typeof body.uptime, "number");
+    assert.ok(Number.isFinite(body.uptime) && body.uptime >= 0);
+
+    await createBook("Health Count Probe", "Probe Author");
+    const afterBody = (await (await request("/health")).json()) as {
+      status: string;
+      count: number;
+      uptime: number;
+    };
+    assert.equal(afterBody.status, "ok");
+    assert.equal(afterBody.count, before + 1);
+    assert.equal(typeof afterBody.uptime, "number");
+    assert.ok(afterBody.uptime >= 0);
+  });
+
   it("POST /books creates a book with borrowed:false (201)", async () => {
     const book = await createBook("The Left Hand of Darkness", "Ursula K. Le Guin");
     assert.equal(book.title, "The Left Hand of Darkness");
@@ -181,6 +204,54 @@ describe("Lamp Library API", () => {
     assert.equal(unpaginated.headers.get("x-total-count"), null);
     assert.equal(((await unpaginated.json()) as unknown[]).length, 3);
     assert.equal(((await (await request("/books")).json()) as unknown[]).length, total);
+  });
+
+  it("GET /books?sort=title|author returns books in ascending order", async () => {
+    await createBook("Zebra Tales", "Alice Sorter");
+    await createBook("Apple Orchard", "Zoe Sorter");
+    await createBook("Mango Memoirs", "Mike Sorter");
+
+    const byTitle = await request("/books?q=Sorter&sort=title");
+    assert.equal(byTitle.status, 200);
+    assert.deepEqual(
+      ((await byTitle.json()) as Array<{ title: string }>).map((b) => b.title),
+      ["Apple Orchard", "Mango Memoirs", "Zebra Tales"],
+    );
+
+    const byAuthor = await request("/books?q=Sorter&sort=author");
+    assert.equal(byAuthor.status, 200);
+    assert.deepEqual(
+      ((await byAuthor.json()) as Array<{ title: string; author: string }>)
+        .map((b) => b.author),
+      ["Alice Sorter", "Mike Sorter", "Zoe Sorter"],
+    );
+
+    // Sorting composes with q and limit/offset; X-Total-Count is the
+    // filtered (pre-pagination) count.
+    const page = await request("/books?q=Sorter&sort=title&limit=2&offset=0");
+    assert.equal(page.status, 200);
+    assert.equal(page.headers.get("x-total-count"), "3");
+    assert.deepEqual(
+      ((await page.json()) as Array<{ title: string }>).map((b) => b.title),
+      ["Apple Orchard", "Mango Memoirs"],
+    );
+
+    const last = await request("/books?q=Sorter&sort=author&limit=1&offset=2");
+    assert.equal(last.status, 200);
+    assert.equal(last.headers.get("x-total-count"), "3");
+    assert.deepEqual(
+      ((await last.json()) as Array<{ title: string }>).map((b) => b.title),
+      ["Apple Orchard"],
+    );
+  });
+
+  it("GET /books rejects invalid sort values with 400 JSON", async () => {
+    for (const qs of ["sort=date", "sort=year", "sort=Title", "sort=", "sort=title%20"]) {
+      const res = await request(`/books?${qs}`);
+      assert.equal(res.status, 400, `expected 400 for ?${qs}`);
+      assert.match(res.headers.get("content-type") ?? "", /application\/json/);
+      assert.equal(typeof (await res.json() as { error?: unknown }).error, "string");
+    }
   });
 
   it("GET /books rejects invalid limit/offset with 400 JSON", async () => {

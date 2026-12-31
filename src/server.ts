@@ -54,7 +54,11 @@ export function createHandler(store: BookStore = new BookStore()): Handler {
       const segments = url.pathname.split("/").filter(Boolean);
 
       if (method === "GET" && url.pathname === "/health") {
-        sendJson(res, 200, { status: "ok" });
+        sendJson(res, 200, {
+          status: "ok",
+          count: store.list().length,
+          uptime: process.uptime(),
+        });
         return;
       }
 
@@ -85,7 +89,16 @@ export function createHandler(store: BookStore = new BookStore()): Handler {
         }
         if (method === "GET") {
           const q = url.searchParams.get("q");
-          const all = q === null ? store.list() : store.search(q);
+          let all = q === null ? store.list() : store.search(q);
+          const sort = url.searchParams.get("sort");
+          if (sort !== null) {
+            if (sort !== "title" && sort !== "author") {
+              sendJson(res, 400, { error: "sort must be one of: title, author" });
+              return;
+            }
+            // Sort after the q filter and before limit/offset pagination.
+            all = [...all].sort((a, b) => a[sort].localeCompare(b[sort]));
+          }
           const limitRaw = url.searchParams.get("limit");
           const offsetRaw = url.searchParams.get("offset");
           if (limitRaw === null && offsetRaw === null) {
