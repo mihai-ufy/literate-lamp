@@ -1,4 +1,5 @@
-import { createServerInstance } from "./server.ts";
+import { createHandler, createServerInstance } from "./server.ts";
+import { BookStore, defaultDataFilePath } from "./store.ts";
 
 export function greet(name: string): string {
   return `Hello, ${name}!`;
@@ -23,7 +24,9 @@ const isMain =
 
 if (isMain) {
   const port = Number(process.env.PORT) || 3000;
-  createServerInstance().listen(port, () => {
+  // Startup loads data.json (if present); every mutation rewrites it.
+  const store = new BookStore(defaultDataFilePath());
+  createServerInstance(createHandler(store)).listen(port, () => {
     console.log(`Lamp Library listening on http://localhost:${port}`);
   });
 }
