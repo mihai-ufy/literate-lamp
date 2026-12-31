@@ -1,0 +1,16 @@
+{
+  "name": "literate-lamp",
+  "private": true,
+  "engines": {
+    "node": "24.13.0",
+    "bun": "1.4.5"
+  },
+  "packageManager": "bun@1.4.5",
+  "volta": {
+    "node": "24.13.0",
+    "bun": "1.4.5"
+  },
+  "devDependencies": {
+    "typescript": "6.0.3"
+  }
+}
