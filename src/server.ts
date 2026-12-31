@@ -3,10 +3,22 @@ import { BookStore } from "./store.ts";
 
 type Handler = (req: IncomingMessage, res: ServerResponse) => Promise<void>;
 
-function sendJson(res: ServerResponse, status: number, body: unknown): void {
+function sendJson(
+  res: ServerResponse,
+  status: number,
+  body: unknown,
+  headers: Record<string, string> = {},
+): void {
   const payload = JSON.stringify(body);
-  res.writeHead(status, { "content-type": "application/json" });
+  res.writeHead(status, { "content-type": "application/json", ...headers });
   res.end(payload);
+}
+
+/** Parse a non-negative integer query value; undefined when not all digits. */
+function parsePaginationInteger(raw: string): number | undefined {
+  if (!/^\d+$/.test(raw)) return undefined;
+  const value = Number(raw);
+  return Number.isSafeInteger(value) ? value : undefined;
 }
 
 function isNonEmptyString(value: unknown): value is string {
@@ -73,7 +85,30 @@ export function createHandler(store: BookStore = new BookStore()): Handler {
         }
         if (method === "GET") {
           const q = url.searchParams.get("q");
-          sendJson(res, 200, q === null ? store.list() : store.search(q));
+          const all = q === null ? store.list() : store.search(q);
+          const limitRaw = url.searchParams.get("limit");
+          const offsetRaw = url.searchParams.get("offset");
+          if (limitRaw === null && offsetRaw === null) {
+            sendJson(res, 200, all);
+            return;
+          }
+          const limit = limitRaw === null ? undefined : parsePaginationInteger(limitRaw);
+          if (limitRaw !== null && (limit === undefined || limit < 1)) {
+            sendJson(res, 400, { error: "limit must be a positive integer" });
+            return;
+          }
+          const offset = offsetRaw === null ? 0 : parsePaginationInteger(offsetRaw);
+          if (offset === undefined) {
+            sendJson(res, 400, { error: "offset must be a non-negative integer" });
+            return;
+          }
+          const page =
+            limit === undefined
+              ? all.slice(offset)
+              : all.slice(offset, offset + limit);
+          // Total is the filtered count, before pagination; the body stays
+          // a bare array so the existing response shape is unchanged.
+          sendJson(res, 200, page, { "x-total-count": String(all.length) });
           return;
         }
       }
