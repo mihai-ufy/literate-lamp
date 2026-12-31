@@ -1,20 +1,45 @@
 # literate-lamp
 
-## Development stack (campaign R-4)
+literate-lamp is a small TypeScript greeting utility. Its entry point,
+`src/index.ts`, exports a `greet(name)` function that returns
+`` `Hello, <name>!` ``. When run directly, the entry point prints
+`greet("world")`.
 
-Standardized, exact versions — do not substitute:
+## Layout
 
-| Tool | Version |
+| Path | Purpose |
 |---|---|
-| Node.js | 24.13.0 |
-| Bun | 1.4.5 |
-| TypeScript | 6.0.3 |
+| `src/` | Source code — `src/index.ts` exports `greet(name)` and prints `greet("world")` when run directly. |
+| `test/` | Tests — `test/greet.test.ts` checks `greet` using `node:test` and `node:assert`. |
 
-Pins are declared in `.nvmrc` / `.node-version` (Node), `.bun-version`
-(Bun), `.tool-versions` (mise/asdf), and `package.json` (`engines`,
-`packageManager`, `volta`, and the exact `typescript` devDependency).
-Install with Bun 1.4.5:
+## Install
+
+Install with Bun `1.4.5` (declared as `packageManager: bun@1.4.5` in
+`package.json`):
 
 ```sh
 bun install
 ```
+
+## Run
+
+```sh
+bun run start
+```
+
+This runs the `start` script from `package.json`, `node src/index.ts`,
+which prints:
+
+```text
+Hello, world!
+```
+
+## Test
+
+```sh
+bun run test
+```
+
+This runs the `test` script from `package.json`,
+`tsx --test test/greet.test.ts`, which checks that `greet("world")`
+returns `"Hello, world!"` and `greet("Ada")` returns `"Hello, Ada!"`.
