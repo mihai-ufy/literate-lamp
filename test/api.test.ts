@@ -337,6 +337,38 @@ describe("Lamp Library API", () => {
     assert.equal((await (await request(`/books/${created.id}`)).json() as { borrowed: boolean }).borrowed, false);
   });
 
+  it("DELETE /books/:id removes a known book with 204 and no body", async () => {
+    const created = await createBook("Delete Me", "Deletion Author");
+    const before = ((await (await request("/books")).json()) as unknown[]).length;
+    const healthBefore = (await (await request("/health")).json()) as { count: number };
+
+    const res = await request(`/books/${created.id}`, { method: "DELETE" });
+    assert.equal(res.status, 204);
+    assert.equal(await res.text(), "");
+
+    const fetched = await request(`/books/${created.id}`);
+    assert.equal(fetched.status, 404);
+
+    const list = (await (await request("/books")).json()) as Array<{ id: string }>;
+    assert.equal(list.length, before - 1);
+    assert.ok(!list.some((b) => b.id === created.id));
+
+    // Other endpoints still work after a deletion.
+    const health = await request("/health");
+    assert.equal(health.status, 200);
+    assert.equal(((await health.json()) as { count: number }).count, healthBefore.count - 1);
+  });
+
+  it("DELETE /books/:id returns 404 for an unknown id", async () => {
+    const res = await request("/books/no-such-id", { method: "DELETE" });
+    assert.equal(res.status, 404);
+    assert.match(res.headers.get("content-type") ?? "", /application\/json/);
+    assert.equal(typeof (await res.json() as { error?: unknown }).error, "string");
+    // Deleting the same unknown id again is still 404, and GET /books still works.
+    assert.equal((await request("/books/no-such-id", { method: "DELETE" })).status, 404);
+    assert.equal((await request("/books")).status, 200);
+  });
+
   it("unknown routes return 404 JSON errors", async () => {
     for (const [method, path, init] of [
       ["GET", "/nope", undefined],
