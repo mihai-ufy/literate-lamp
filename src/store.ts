@@ -8,6 +8,7 @@ export interface Book {
   title: string;
   author: string;
   borrowed: boolean;
+  archived: boolean;
 }
 
 /** Default persistence file: `data.json` next to `src/` (project root). */
@@ -22,7 +23,8 @@ function isBook(value: unknown): value is Book {
     typeof book.id === "string" &&
     typeof book.title === "string" &&
     typeof book.author === "string" &&
-    typeof book.borrowed === "boolean"
+    typeof book.borrowed === "boolean" &&
+    (book.archived === undefined || typeof book.archived === "boolean")
   );
 }
 
@@ -34,7 +36,9 @@ function parsePersisted(text: string): Book[] {
       : typeof parsed === "object" && parsed !== null && Array.isArray((parsed as { books?: unknown }).books)
         ? ((parsed as { books: unknown[] }).books as unknown[])
         : [];
-    return books.filter(isBook).map((book) => ({ ...book }));
+    return books
+      .filter(isBook)
+      .map((book) => ({ ...book, archived: book.archived ?? false }));
   } catch {
     return [];
   }
@@ -66,7 +70,7 @@ export class BookStore {
   }
 
   create(title: string, author: string): Book {
-    const book: Book = { id: randomUUID(), title, author, borrowed: false };
+    const book: Book = { id: randomUUID(), title, author, borrowed: false, archived: false };
     this.books.set(book.id, book);
     this.persist();
     return { ...book };
@@ -95,6 +99,14 @@ export class BookStore {
     const book = this.books.get(id);
     if (!book) return undefined;
     book.borrowed = borrowed;
+    this.persist();
+    return { ...book };
+  }
+
+  setArchived(id: string, archived: boolean): Book | undefined {
+    const book = this.books.get(id);
+    if (!book) return undefined;
+    book.archived = archived;
     this.persist();
     return { ...book };
   }

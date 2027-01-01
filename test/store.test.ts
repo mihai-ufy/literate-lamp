@@ -75,6 +75,36 @@ describe("BookStore persistence", () => {
     assert.equal(fresh.getById(created.id), undefined);
   });
 
+  it("creates books with archived:false and the flag can be set", () => {
+    const store = new BookStore(file);
+    const created = store.create("Archived Tales", "Some Author");
+    assert.equal(created.archived, false);
+    assert.equal(store.getById(created.id)?.archived, false);
+    assert.equal(store.list()[0]?.archived, false);
+
+    const archived = store.setArchived(created.id, true);
+    assert.equal(archived?.archived, true);
+    assert.equal(store.getById(created.id)?.archived, true);
+
+    // The flag persists and reloads from disk.
+    assert.equal(new BookStore(file).getById(created.id)?.archived, true);
+
+    assert.equal(store.setArchived(created.id, false)?.archived, false);
+    assert.equal(new BookStore(file).getById(created.id)?.archived, false);
+    assert.equal(store.setArchived("no-such-id", true), undefined);
+  });
+
+  it("defaults archived to false for books persisted before the flag existed", () => {
+    writeFileSync(
+      file,
+      JSON.stringify([{ id: "legacy-1", title: "Legacy", author: "Someone", borrowed: false }]),
+      "utf8",
+    );
+    const loaded = new BookStore(file).getById("legacy-1");
+    assert.equal(loaded?.title, "Legacy");
+    assert.equal(loaded?.archived, false);
+  });
+
   it("stays in-memory when no file path is given", () => {
     const store = new BookStore();
     store.create("Ancillary Justice", "Ann Leckie");
