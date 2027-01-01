@@ -385,4 +385,42 @@ describe("Lamp Library API", () => {
       assert.equal(typeof (await res.json() as { error?: unknown }).error, "string");
     }
   });
+  it("POST /books rejects a title over 200 characters with 400 JSON", async () => {
+    const before = ((await (await request("/books")).json()) as unknown[]).length;
+    const res = await request("/books", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title: "t".repeat(201), author: "Someone" }),
+    });
+    assert.equal(res.status, 400);
+    assert.match(res.headers.get("content-type") ?? "", /application\/json/);
+    assert.equal(typeof (await res.json() as { error?: unknown }).error, "string");
+    assert.equal(((await (await request("/books")).json()) as unknown[]).length, before);
+  });
+
+  it("POST /books accepts a title of exactly 200 characters with 201", async () => {
+    const book = await createBook("t".repeat(200), "Someone");
+    assert.equal(book.title, "t".repeat(200));
+    assert.equal(book.author, "Someone");
+  });
+
+  it("POST /books rejects an author over 200 characters with 400 JSON", async () => {
+    const before = ((await (await request("/books")).json()) as unknown[]).length;
+    const res = await request("/books", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title: "Title", author: "a".repeat(201) }),
+    });
+    assert.equal(res.status, 400);
+    assert.match(res.headers.get("content-type") ?? "", /application\/json/);
+    assert.equal(typeof (await res.json() as { error?: unknown }).error, "string");
+    assert.equal(((await (await request("/books")).json()) as unknown[]).length, before);
+  });
+
+  it("POST /books accepts an author of exactly 200 characters with 201", async () => {
+    const book = await createBook("Title", "a".repeat(200));
+    assert.equal(book.title, "Title");
+    assert.equal(book.author, "a".repeat(200));
+  });
+
 });

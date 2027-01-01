@@ -89,6 +89,10 @@ export function createHandler(store: BookStore = new BookStore()): Handler {
             sendJson(res, 400, { error: "title and author must be non-empty strings" });
             return;
           }
+          if (title.length > 200 || author.length > 200) {
+            sendJson(res, 400, { error: "title and author must be at most 200 characters" });
+            return;
+          }
           sendJson(res, 201, store.create(title, author));
           return;
         }
