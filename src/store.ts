@@ -98,4 +98,10 @@ export class BookStore {
     this.persist();
     return { ...book };
   }
+
+  delete(id: string): boolean {
+    if (!this.books.delete(id)) return false;
+    this.persist();
+    return true;
+  }
 }

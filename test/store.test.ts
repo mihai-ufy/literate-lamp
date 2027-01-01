@@ -60,6 +60,21 @@ describe("BookStore persistence", () => {
     assert.deepEqual(new BookStore(file).list(), [created]);
   });
 
+  it("persists delete and reports unknown ids", () => {
+    const first = new BookStore(file);
+    const created = first.create("To Delete", "Someone");
+    const kept = first.create("To Keep", "Someone");
+
+    assert.equal(first.delete(created.id), true);
+    assert.equal(first.getById(created.id), undefined);
+    assert.equal(first.delete(created.id), false);
+    assert.equal(first.delete("no-such-id"), false);
+
+    const fresh = new BookStore(file);
+    assert.deepEqual(fresh.list(), [kept]);
+    assert.equal(fresh.getById(created.id), undefined);
+  });
+
   it("stays in-memory when no file path is given", () => {
     const store = new BookStore();
     store.create("Ancillary Justice", "Ann Leckie");
