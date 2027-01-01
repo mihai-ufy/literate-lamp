@@ -62,6 +62,11 @@ export function createHandler(store: BookStore = new BookStore()): Handler {
         return;
       }
 
+      if (method === "GET" && url.pathname === "/meta") {
+        sendJson(res, 200, { service: "literate-lamp", version: "1.0.0" });
+        return;
+      }
+
       if (segments[0] === "books" && segments.length === 1) {
         if (method === "POST") {
           const parsed = await readJsonBody(req);
