@@ -171,6 +171,15 @@ export function createHandler(store: BookStore = new BookStore()): Handler {
           sendJson(res, 200, updated);
           return;
         }
+        if (method === "DELETE") {
+          if (!store.delete(id)) {
+            sendJson(res, 404, { error: "book not found" });
+            return;
+          }
+          res.writeHead(204);
+          res.end();
+          return;
+        }
       }
 
       // Unknown routes, and unsupported methods on known paths: JSON 404.
